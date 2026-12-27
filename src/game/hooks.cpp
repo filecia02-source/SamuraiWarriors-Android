@@ -4,11 +4,61 @@
 #include "app/app.h"
 #include "common/options.h"
 #include "core/log.h"
+#include "gpu/texture.h"
 #include "kernel/memory.h"
 #include "xdk/d3d8.h"
 #include "xdk/hle.h"
 
 using namespace kernel;
+
+// Temporary 1-shot diagnostic wrapper on sub_0013FC50 (character submesh draw):
+// Logs the exact VS constants, texture/palette data, TSS, and render states on the first few draws.
+X86_EXTERN_FUNC(__imp__sub_0013FC50);
+X86_FUNC(sub_0013FC50) {
+    __imp__sub_0013FC50(ctx, base);
+    static int s_logged = 0;
+    if (s_logged < 6) {
+        s_logged++;
+        const auto& s = d3d::State();
+        gpu::TextureDesc td{};
+        bool ok_tex = s.textures[0] && gpu::Describe(s.textures[0], td);
+        uint32_t pal_hdr = s.palettes[0];
+        uint32_t pal_common = pal_hdr ? R32(pal_hdr) : 0;
+        uint32_t pal_pa = pal_hdr ? R32(pal_hdr + 4) : 0;
+        uint32_t pal_va = pal_pa ? mem::VirtualFromPhysical(pal_pa) : 0;
+        uint32_t c0 = 0, c1 = 0, c2 = 0, c3 = 0;
+        uint32_t min_a = 255, max_a = 0, nonzero = 0;
+        if (pal_va) {
+            const uint32_t* p = static_cast<const uint32_t*>(HostPtr(pal_va));
+            c0 = p[0]; c1 = p[1]; c2 = p[2]; c3 = p[3];
+            for (int i = 0; i < 256; i++) {
+                uint32_t a = p[i] >> 24;
+                if (a < min_a) min_a = a;
+                if (a > max_a) max_a = a;
+                if (p[i]) nonzero++;
+            }
+        }
+        LOGI("diag3d[%d]: vs=%08X ps=%08X tex=%08X(ok=%d fmt=%X %ux%u lin=%d data=%08X) pal=%08X(com=%08X va=%08X a=%u..%u nz=%u c=%08X,%08X,%08X,%08X)",
+             s_logged, s.vs_handle, s.ps ? s.ps->handle : 0, s.textures[0], ok_tex ? 1 : 0,
+             td.format, td.width, td.height, td.linear ? 1 : 0, td.data,
+             pal_hdr, pal_common, pal_va, min_a, max_a, nonzero, c0, c1, c2, c3);
+        LOGI("diag3d[%d]: c0=(%.2f,%.2f,%.2f,%.2f) c2=(%.2f,%.2f,%.2f,%.2f) c15=(%.2f,%.2f,%.2f,%.2f) c18=(%.2f,%.2f,%.2f,%.2f)",
+             s_logged,
+             s.vsc[0][0], s.vsc[0][1], s.vsc[0][2], s.vsc[0][3],
+             s.vsc[2][0], s.vsc[2][1], s.vsc[2][2], s.vsc[2][3],
+             s.vsc[15][0], s.vsc[15][1], s.vsc[15][2], s.vsc[15][3],
+             s.vsc[18][0], s.vsc[18][1], s.vsc[18][2], s.vsc[18][3]);
+        LOGI("diag3d[%d]: tss0=(cop=%u ca1=%u ca2=%u aop=%u aa1=%u aa2=%u akill=%u) atest=(en=%u fn=%X ref=%u) blend=(en=%u s=%X d=%X op=%X) fog=(en=%u tbl=%u col=%08X) cull=%u zen=%u zw=%u cw=%08X",
+             s_logged,
+             s.tss[0][gpu::kTssColorOp], s.tss[0][gpu::kTssColorArg1], s.tss[0][gpu::kTssColorArg2],
+             s.tss[0][gpu::kTssAlphaOp], s.tss[0][gpu::kTssAlphaArg1], s.tss[0][gpu::kTssAlphaArg2],
+             s.tss[0][gpu::kTssAlphaKill],
+             s.simple[gpu::kMAlphaTestEnable >> 2], s.simple[gpu::kMAlphaFunc >> 2], s.simple[gpu::kMAlphaRef >> 2],
+             s.simple[gpu::kMBlendEnable >> 2], s.simple[gpu::kMSrcBlend >> 2], s.simple[gpu::kMDestBlend >> 2], s.simple[gpu::kMBlendOp >> 2],
+             s.rs[gpu::kRsFogEnable], s.rs[gpu::kRsFogTableMode], s.rs[gpu::kRsFogColor],
+             s.rs[gpu::kRsCullMode], s.rs[gpu::kRsZEnable], s.simple[gpu::kMZWriteEnable >> 2], s.simple[gpu::kMColorWriteEnable >> 2]);
+    }
+}
 
 // Scene-to-backbuffer blit at 0x144680 (__thiscall, 0 stack args):
 // Samurai Warriors renders its entire 2D/3D scene into a centered 640x448 viewport (Y = 16..464)
