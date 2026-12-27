@@ -1,8 +1,12 @@
 // The game on the phone: its folder on the shared storage or in the app's own, the extracted files or a disc image.
 // The xbe must be the one this executable was recompiled from; another release's would run its own data under this code.
+#include <SDL3/SDL_events.h>
+#include <SDL3/SDL_timer.h>
+
 #include <algorithm>
 #include <cwctype>
 #include <fstream>
+#include <string>
 
 #include "app/app.h"
 #include "core/log.h"
@@ -21,16 +25,26 @@ namespace {
 
 namespace fs = std::filesystem;
 
-// where a player's copy is looked for: a DW5 folder at the top of the phone's storage and of each card, the app's
-// own files folder, and the internal one
+std::string ReadSavedGameDir() {
+    std::ifstream f(ExeDir() / "game_dir.txt");
+    if (!f) return {};
+    std::string line;
+    std::getline(f, line);
+    while (!line.empty() && (line.back() == '\r' || line.back() == '\n' || line.back() == ' ')) line.pop_back();
+    return line;
+}
+
+// where a player's copy is looked for: the user-picked folder first (saved in game_dir.txt), then standard folders
+// at the top of the phone's storage and of each SD card, the app's own files folder, and the internal one
 std::vector<fs::path> Candidates() {
-    std::vector<fs::path> out = {
-        "/storage/emulated/0/SamuraiWarriors",
-        "/storage/emulated/0/Samurai Warriors",
-        "/storage/emulated/0/Android/data/com.filecia.samuraiwarriors/files/assets",
-        "/sdcard/SamuraiWarriors",
-        "/sdcard/Samurai Warriors",
-    };
+    std::vector<fs::path> out;
+    std::string saved = ReadSavedGameDir();
+    if (!saved.empty()) out.push_back(fs::path(saved));
+    out.push_back("/storage/emulated/0/SamuraiWarriors");
+    out.push_back("/storage/emulated/0/Samurai Warriors");
+    out.push_back("/storage/emulated/0/Android/data/com.filecia.samuraiwarriors/files/assets");
+    out.push_back("/sdcard/SamuraiWarriors");
+    out.push_back("/sdcard/Samurai Warriors");
     std::error_code ec;
     for (auto& e : fs::directory_iterator("/storage", ec))
         if (e.is_directory(ec) && e.path().filename() != "emulated" && e.path().filename() != "self") {
@@ -48,14 +62,70 @@ bool ReadHostFile(const fs::path& path, std::vector<uint8_t>& out) {
     return true;
 }
 
-bool HasIso(const fs::path& dir, fs::path& iso) {
+std::vector<fs::path> ListIsos(const fs::path& dir) {
+    std::vector<fs::path> isos;
     std::error_code ec;
     for (auto& e : fs::directory_iterator(dir, ec)) {
         std::wstring ext = e.path().extension().wstring();
         std::transform(ext.begin(), ext.end(), ext.begin(), [](wchar_t c) { return wchar_t(std::towlower(c)); });
-        if (ext != L".iso" || !e.is_regular_file(ec)) continue;
-        iso = e.path();
-        return true;
+        if (ext == L".iso" && e.is_regular_file(ec)) isos.push_back(e.path());
+    }
+    std::sort(isos.begin(), isos.end());
+    return isos;
+}
+
+bool TryFindGame(GameFiles& game, fs::path& other_name) {
+    std::vector<fs::path> dirs = Candidates();
+    // Keep priority order (saved folder first) while removing duplicates
+    std::vector<fs::path> unique_dirs;
+    for (const auto& d : dirs) {
+        if (std::find(unique_dirs.begin(), unique_dirs.end(), d) == unique_dirs.end()) unique_dirs.push_back(d);
+    }
+
+    other_name.clear();
+    auto consider = [&](const fs::path& dir, const fs::path& name, std::vector<uint8_t> xbe,
+                        std::unique_ptr<kernel::Disc> disc) {
+        std::string sha = Sha1(xbe);
+        bool match = sha == kImageSha1;
+        LOGR("Game: %s in %s, sha1 %s%s", IMAGE_XBE, name.string().c_str(), sha.c_str(), match ? "" : ", another release");
+        if (match) {
+            game = {dir, std::move(xbe)};
+            kernel::MountDisc(std::move(disc));
+            return true;
+        }
+        if (other_name.empty()) other_name = name;
+        return false;
+    };
+
+    for (const fs::path& dir : unique_dirs) {
+        std::error_code ec;
+        if (!fs::is_directory(dir, ec)) continue;
+        std::vector<uint8_t> xbe;
+        if (ReadHostFile(dir / IMAGE_XBE, xbe) && consider(dir, dir / IMAGE_XBE, std::move(xbe), nullptr)) {
+            g_game_dir = dir;
+            return true;
+        }
+    }
+    for (const fs::path& dir : unique_dirs) {
+        std::error_code ec;
+        if (!fs::is_directory(dir, ec)) continue;
+        for (const fs::path& iso : ListIsos(dir)) {
+            auto disc = std::make_unique<kernel::Disc>();
+            std::string error;
+            std::vector<uint8_t> xbe;
+            if (!disc->Open(iso, error)) {
+                LOGW("game: %s: %s", iso.string().c_str(), error.c_str());
+                continue;
+            }
+            if (!disc->Load(IMAGE_XBE, xbe)) {
+                LOGW("game: %s has no %s", iso.string().c_str(), IMAGE_XBE);
+                continue;
+            }
+            if (consider(dir, iso, std::move(xbe), std::move(disc))) {
+                g_game_dir = dir;
+                return true;
+            }
+        }
     }
     return false;
 }
@@ -77,72 +147,22 @@ std::string Sha1(const std::vector<uint8_t>& data) {
 }
 
 bool FindGame(GameFiles& game) {
-    std::vector<fs::path> dirs = Candidates();
-    std::sort(dirs.begin(), dirs.end());
-    dirs.erase(std::unique(dirs.begin(), dirs.end()), dirs.end());
-
-    // the first copy with this xbe wins, the extracted files before any image; another release is kept to offer
-    GameFiles other;
-    std::unique_ptr<kernel::Disc> other_disc;
-    fs::path other_name;
-    auto consider = [&](const fs::path& dir, const fs::path& name, std::vector<uint8_t> xbe,
-                        std::unique_ptr<kernel::Disc> disc) {
-        std::string sha = Sha1(xbe);
-        bool match = sha == kImageSha1;
-        LOGR("Game: %s in %s, sha1 %s%s", IMAGE_XBE, name.string().c_str(), sha.c_str(), match ? "" : ", another release");
-        if (match) {
-            game = {dir, std::move(xbe)};
-            kernel::MountDisc(std::move(disc));
-            return true;
+    fs::path warned_other;
+    for (;;) {
+        fs::path other_name;
+        if (TryFindGame(game, other_name)) return true;
+        if (!other_name.empty() && other_name != warned_other) {
+            warned_other = other_name;
+            ShowError(L"The game in " + std::wstring(other_name.wstring()) +
+                      L" is a different release than this build was made from.");
         }
-        if (other_name.empty()) {
-            other = {dir, std::move(xbe)};
-            other_disc = std::move(disc);
-            other_name = name;
+        // Wait cleanly while SWActivity lets the user grant storage access, pick a folder, or auto-extract a .zip.
+        SDL_Event e;
+        while (SDL_PollEvent(&e)) {
+            if (e.type == SDL_EVENT_QUIT || e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) return false;
         }
-        return false;
-    };
-
-    for (const fs::path& dir : dirs) {
-        std::error_code ec;
-        if (!fs::is_directory(dir, ec)) continue;
-        std::vector<uint8_t> xbe;
-        if (ReadHostFile(dir / IMAGE_XBE, xbe) && consider(dir, dir / IMAGE_XBE, std::move(xbe), nullptr)) {
-            g_game_dir = dir;
-            return true;
-        }
+        SDL_Delay(250);
     }
-    for (const fs::path& dir : dirs) {
-        std::error_code ec;
-        if (!fs::is_directory(dir, ec)) continue;
-        fs::path iso;
-        if (!HasIso(dir, iso)) continue;
-        auto disc = std::make_unique<kernel::Disc>();
-        std::string error;
-        std::vector<uint8_t> xbe;
-        if (!disc->Open(iso, error)) {
-            LOGW("game: %s: %s", iso.string().c_str(), error.c_str());
-            continue;
-        }
-        if (!disc->Load(IMAGE_XBE, xbe)) {
-            LOGW("game: %s has no %s", iso.string().c_str(), IMAGE_XBE);
-            continue;
-        }
-        if (consider(dir, iso, std::move(xbe), std::move(disc))) {
-            g_game_dir = dir;
-            return true;
-        }
-    }
-
-    if (other_name.empty()) {
-        ShowError(L"Put the game in a SamuraiWarriors folder at the top of the phone's storage: its files, or the disc image "
-                  L"(.iso). See the log in the app's files folder.");
-        return false;
-    }
-    // another release boots its own data under this code, which usually crashes: not offered here
-    ShowError(L"the game in " + std::wstring(other_name.wstring()) +
-              L" is a different release than this build was made from");
-    return false;
 }
 
 }  // namespace app

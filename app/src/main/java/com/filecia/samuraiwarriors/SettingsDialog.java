@@ -152,6 +152,17 @@ class SettingsDialog extends Dialog {
         aspectText = stepper(box, "ASPECT RATIO", kAspect, ASPECT);
         fps = toggle(box, "FPS COUNTER", FPS);
         hdr = toggle(box, "HDR", HDR);
+
+        TextView folder = chip("CHANGE GAME FOLDER", 13);
+        folder.setPadding(0, dp(7), 0, dp(7));
+        folder.setOnClickListener(x -> {
+            dismiss();
+            activity.pickGameFolder();
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(10);
+        box.addView(folder, lp);
     }
 
     private void controls(LinearLayout box) {

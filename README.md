@@ -70,16 +70,11 @@ Because static recompilation eliminates CPU emulation overhead, performance on A
 ### How to Install on Android
 1. **Download the APK** from the **[Releases tab](https://github.com/filecia02-source/SamuraiWarriors-Android/releases)** (pick the latest `SamuraiWarriors-Android-v*.apk`).
 2. **Install the APK** on an **Android 10+ (API 29+)** `arm64-v8a` device with **Vulkan 1.1** support *(enable "Install unknown apps" if prompted)*.
-3. **Prepare your game files:** Create a folder named `Samurai Warriors` in your phone's internal storage (`/sdcard/Samurai Warriors/` or `/storage/emulated/0/Samurai Warriors/`) and place either:
-   - Your dumped Xbox disc image (`.iso` — both standard Redump ISO and XISO formats are supported), **OR**
-   - The extracted game files (`default.xbe` alongside all game data folders).
-   ```text
-   Internal Storage/
-   └── Samurai Warriors/
-       └── Samurai Warriors.iso   (or default.xbe + game folders)
-   ```
-4. **Launch & Grant Permission:** Open **Samurai Warriors**, grant **All Files Access** when prompted so the app can read `/sdcard/Samurai Warriors/`, and play!
-5. **In-Game Settings:** Tap the **Gear icon** at the top-center of the screen at any time to adjust Render Resolution, Fast Effects, Fog, Anti-Aliasing, Camera Sensitivity, or customize button layout.
+3. **Launch & Select Your Game:** Open **Samurai Warriors**, grant **All Files Access**, and choose either:
+   - **Choose Folder:** Pick any folder on your phone or SD card containing your `.iso`, `default.xbe`, or `.zip` archive.
+   - **Choose .ZIP / .ISO:** Select your downloaded `.iso` or `.zip` file directly.
+   - *`.iso` files run directly with zero extraction. `.zip` archives are extracted once automatically with a progress bar and remembered permanently for all future launches.*
+4. **In-Game Settings:** Tap the **Gear icon** at the top-center of the screen at any time to adjust Render Resolution, Fast Effects, Fog, Anti-Aliasing, Camera Sensitivity, button layout, or **Change Game Folder**.
 
 ### Building from Source
 1. Place your dumped `default.xbe` (SHA-1: `3a76f7049702aa8178d78588100e4448ceb916fe`) in `assets/default.xbe`.

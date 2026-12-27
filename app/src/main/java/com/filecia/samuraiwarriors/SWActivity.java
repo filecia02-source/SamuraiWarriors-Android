@@ -2,13 +2,17 @@ package com.filecia.samuraiwarriors;
 
 import android.Manifest;
 import android.app.AlertDialog;
+import android.app.ProgressDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.provider.DocumentsContract;
+import android.provider.OpenableColumns;
 import android.provider.Settings;
 import android.view.InputDevice;
 import android.view.InputEvent;
@@ -22,7 +26,15 @@ import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.widget.Toast;
 
+import java.io.BufferedInputStream;
+import java.io.BufferedOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 
 import org.libsdl.app.SDLActivity;
 import org.libsdl.app.SDLControllerManager;
@@ -231,7 +243,10 @@ public class SWActivity extends SDLActivity {
 
     private static final boolean ALL_FILES_ACCESS = Build.VERSION.SDK_INT >= 30;
     private static final int STORAGE_REQUEST = 0x4457;
+    private static final int PICK_FOLDER_REQUEST = 0x4458;
+    private static final int PICK_FILE_REQUEST = 0x4459;
     private boolean storageAsked;
+    private boolean extracting;
 
     private boolean hasStorageAccess() {
         if (ALL_FILES_ACCESS) return Environment.isExternalStorageManager();
@@ -239,35 +254,72 @@ public class SWActivity extends SDLActivity {
                 && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED;
     }
 
+    private File gameDirFile() {
+        return new File(getFilesDir(), "game_dir.txt");
+    }
+
+    private File getSavedGameDir() {
+        File f = gameDirFile();
+        if (!f.exists()) return null;
+        try (FileInputStream in = new FileInputStream(f)) {
+            byte[] buf = new byte[(int) Math.min(f.length(), 4096)];
+            int n = in.read(buf);
+            if (n <= 0) return null;
+            String path = new String(buf, 0, n, StandardCharsets.UTF_8).trim();
+            return path.isEmpty() ? null : new File(path);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private void saveGameDir(File dir) {
+        try (FileOutputStream out = new FileOutputStream(gameDirFile())) {
+            out.write(dir.getAbsolutePath().getBytes(StandardCharsets.UTF_8));
+        } catch (Exception ignored) {
+        }
+    }
+
     private void askForGame() {
-        if (dialog != null && dialog.isShowing()) return;
+        if (extracting || (dialog != null && dialog.isShowing())) return;
+        File saved = getSavedGameDir();
+        if (saved != null && hasGame(saved)) return;
         File own = getExternalFilesDir(null);
         if (own != null && hasGame(new File(own, "assets"))) return;
         if (!hasStorageAccess()) {
             if (!notNow) askAllFilesAccess();
             return;
         }
-        File shared = new File(Environment.getExternalStorageDirectory(), SHARED);
-        shared.mkdirs();
-        if (hasGame(shared) || hasGame(new File(shared, "assets"))) return;
+        File ext = Environment.getExternalStorageDirectory();
+        File shared1 = new File(ext, SHARED);
+        File shared2 = new File(ext, "Samurai Warriors");
+        if (hasGame(shared1) || hasGame(new File(shared1, "assets")) || hasGame(shared2)) return;
         tellWhereTheGameGoes();
     }
 
     // default.xbe or a disc image in the folder, as native/game_files.cpp looks for them
     private static boolean hasGame(File dir) {
+        if (dir == null || !dir.isDirectory()) return false;
         if (new File(dir, "default.xbe").exists()) return true;
         File[] files = dir.listFiles();
         if (files == null) return false;
         for (File f : files)
-            if (f.getName().toLowerCase().endsWith(".iso")) return true;
+            if (f.isFile() && f.getName().toLowerCase().endsWith(".iso")) return true;
         return false;
+    }
+
+    private static File findFirstZip(File dir) {
+        if (dir == null || !dir.isDirectory()) return null;
+        File[] files = dir.listFiles();
+        if (files == null) return null;
+        for (File f : files)
+            if (f.isFile() && f.getName().toLowerCase().endsWith(".zip")) return f;
+        return null;
     }
 
     private void askAllFilesAccess() {
         dialog = new AlertDialog.Builder(this)
                 .setTitle("Storage access")
-                .setMessage("Samurai Warriors Android reads the game from a SamuraiWarriors folder on your phone's storage:\n\n"
-                        + "/storage/emulated/0/" + SHARED + "\n\n"
+                .setMessage("Samurai Warriors Android needs storage access so you can select your game folder or .iso / .zip file.\n\n"
                         + (ALL_FILES_ACCESS
                                 ? "On the next screen turn on \"Allow access to manage all files\" for Samurai Warriors Android, then come back."
                                 : "Allow Samurai Warriors Android to access your storage on the next screen."))
@@ -279,14 +331,285 @@ public class SWActivity extends SDLActivity {
 
     private void tellWhereTheGameGoes() {
         dialog = new AlertDialog.Builder(this)
-                .setTitle("Game files")
-                .setMessage("Copy the game into a SamuraiWarriors folder on your phone's storage:\n\n"
-                        + "/storage/emulated/0/" + SHARED + "\n\n"
-                        + "or into a SamuraiWarriors folder at the top of your SD card.\n\n"
-                        + "Its disc image (.iso), or default.xbe with its data files beside it. The game starts as soon "
-                        + "as they are there.")
-                .setPositiveButton("OK", null)
+                .setTitle("Select Game Files")
+                .setMessage("Choose the folder containing your Samurai Warriors Xbox .iso (or default.xbe), or select a .zip archive directly.\n\n"
+                        + "• .iso files run directly (no extraction needed).\n"
+                        + "• .zip archives are extracted once automatically and saved permanently.")
+                .setCancelable(false)
+                .setPositiveButton("Choose Folder", (d, w) -> pickGameFolder())
+                .setNeutralButton("Choose .ZIP / .ISO", (d, w) -> pickGameFile())
                 .show();
+    }
+
+    public void pickGameFolder() {
+        if (!hasStorageAccess()) {
+            askAllFilesAccess();
+            return;
+        }
+        try {
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                    | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+            startActivityForResult(intent, PICK_FOLDER_REQUEST);
+        } catch (ActivityNotFoundException e) {
+            Toast.makeText(this, "No folder picker available on this device.", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void pickGameFile() {
+        if (!hasStorageAccess()) {
+            askAllFilesAccess();
+            return;
+        }
+        try {
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            intent.setType("*/*");
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivityForResult(intent, PICK_FILE_REQUEST);
+        } catch (ActivityNotFoundException e) {
+            Toast.makeText(this, "No file picker available on this device.", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private static File resolveDocIdToFile(String docId) {
+        if (docId == null) return null;
+        int colon = docId.indexOf(':');
+        if (colon < 0) return null;
+        String vol = docId.substring(0, colon);
+        String rel = docId.substring(colon + 1);
+        if ("primary".equalsIgnoreCase(vol)) {
+            return rel.isEmpty() ? Environment.getExternalStorageDirectory()
+                    : new File(Environment.getExternalStorageDirectory(), rel);
+        }
+        return rel.isEmpty() ? new File("/storage/" + vol) : new File("/storage/" + vol + "/" + rel);
+    }
+
+    private String queryDisplayName(Uri uri) {
+        try (Cursor c = getContentResolver().query(uri, new String[] {OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (c != null && c.moveToFirst()) return c.getString(0);
+        } catch (Exception ignored) {
+        }
+        String last = uri.getLastPathSegment();
+        return last != null ? last : "game";
+    }
+
+    private long queryFileSize(Uri uri) {
+        try (Cursor c = getContentResolver().query(uri, new String[] {OpenableColumns.SIZE}, null, null, null)) {
+            if (c != null && c.moveToFirst() && !c.isNull(0)) return c.getLong(0);
+        } catch (Exception ignored) {
+        }
+        return -1;
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
+        Uri uri = data.getData();
+
+        if (requestCode == PICK_FOLDER_REQUEST) {
+            String treeId = DocumentsContract.getTreeDocumentId(uri);
+            File dir = resolveDocIdToFile(treeId);
+            if (dir == null || !dir.isDirectory()) {
+                Toast.makeText(this, "Could not access selected folder.", Toast.LENGTH_LONG).show();
+                return;
+            }
+            if (hasGame(dir)) {
+                saveGameDir(dir);
+                Toast.makeText(this, "Game folder saved! Starting Samurai Warriors...", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            File zip = findFirstZip(dir);
+            if (zip != null) {
+                extractZipFromFile(zip, dir);
+                return;
+            }
+            Toast.makeText(this, "No .iso, .zip, or default.xbe found in " + dir.getName(), Toast.LENGTH_LONG).show();
+            tellWhereTheGameGoes();
+        } else if (requestCode == PICK_FILE_REQUEST) {
+            String name = queryDisplayName(uri);
+            String lower = name.toLowerCase();
+            File defaultDest = new File(Environment.getExternalStorageDirectory(), SHARED);
+            defaultDest.mkdirs();
+
+            if (lower.endsWith(".zip")) {
+                extractZipFromUri(uri, name, queryFileSize(uri), defaultDest);
+                return;
+            }
+            if (lower.endsWith(".iso")) {
+                File direct = null;
+                try {
+                    if (DocumentsContract.isDocumentUri(this, uri)) {
+                        direct = resolveDocIdToFile(DocumentsContract.getDocumentId(uri));
+                    }
+                } catch (Exception ignored) {
+                }
+                if (direct != null && direct.isFile() && direct.getParentFile() != null) {
+                    saveGameDir(direct.getParentFile());
+                    Toast.makeText(this, "ISO selected! Starting Samurai Warriors...", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                copyIsoFromUri(uri, name, queryFileSize(uri), defaultDest);
+                return;
+            }
+            Toast.makeText(this, "Please select a .iso or .zip file.", Toast.LENGTH_LONG).show();
+            tellWhereTheGameGoes();
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private void extractZipFromFile(File zipFile, File destDir) {
+        extractZipTask(() -> new FileInputStream(zipFile), zipFile.getName(), zipFile.length(), destDir);
+    }
+
+    @SuppressWarnings("deprecation")
+    private void extractZipFromUri(Uri uri, String name, long totalBytes, File destDir) {
+        extractZipTask(() -> getContentResolver().openInputStream(uri), name, totalBytes, destDir);
+    }
+
+    private interface StreamSupplier {
+        InputStream open() throws Exception;
+    }
+
+    @SuppressWarnings("deprecation")
+    private void extractZipTask(StreamSupplier opener, String name, long totalBytes, File destDir) {
+        extracting = true;
+        ProgressDialog pd = new ProgressDialog(this);
+        pd.setTitle("Extracting " + name);
+        pd.setMessage("Extracting once... Next launch will start immediately.");
+        pd.setProgressStyle(ProgressDialog.STYLE_HORIZONTAL);
+        pd.setCancelable(false);
+        pd.setIndeterminate(totalBytes <= 0);
+        pd.setMax(100);
+        pd.show();
+
+        new Thread(() -> {
+            try (InputStream raw = opener.open();
+                 BufferedInputStream bis = new BufferedInputStream(raw, 256 * 1024);
+                 ZipInputStream zis = new ZipInputStream(bis)) {
+                destDir.mkdirs();
+                String destCanonical = destDir.getCanonicalPath() + File.separator;
+                byte[] buf = new byte[256 * 1024];
+                long written = 0;
+                long lastUi = 0;
+                ZipEntry entry;
+                while ((entry = zis.getNextEntry()) != null) {
+                    File out = new File(destDir, entry.getName());
+                    if (!out.getCanonicalPath().startsWith(destCanonical)) {
+                        zis.closeEntry();
+                        continue;
+                    }
+                    if (entry.isDirectory()) {
+                        out.mkdirs();
+                    } else {
+                        File parent = out.getParentFile();
+                        if (parent != null) parent.mkdirs();
+                        try (BufferedOutputStream bos = new BufferedOutputStream(new FileOutputStream(out), 256 * 1024)) {
+                            int n;
+                            while ((n = zis.read(buf)) > 0) {
+                                bos.write(buf, 0, n);
+                                written += n;
+                                long now = System.currentTimeMillis();
+                                if (now - lastUi > 200) {
+                                    lastUi = now;
+                                    final long mb = written / (1024 * 1024);
+                                    final int pct = totalBytes > 0 ? (int) Math.min(99, (written * 100L) / Math.max(totalBytes, 1L)) : 0;
+                                    runOnUiThread(() -> {
+                                        if (totalBytes > 0) pd.setProgress(pct);
+                                        pd.setMessage("Extracted " + mb + " MB... (one-time setup)");
+                                    });
+                                }
+                            }
+                        }
+                    }
+                    zis.closeEntry();
+                }
+                // Check if files were nested inside a single top-level subfolder
+                File finalDir = destDir;
+                if (!hasGame(finalDir)) {
+                    File[] subs = destDir.listFiles();
+                    if (subs != null) {
+                        for (File s : subs) {
+                            if (s.isDirectory() && hasGame(s)) {
+                                finalDir = s;
+                                break;
+                            }
+                        }
+                    }
+                }
+                final File chosen = finalDir;
+                saveGameDir(chosen);
+                runOnUiThread(() -> {
+                    pd.dismiss();
+                    extracting = false;
+                    if (hasGame(chosen)) {
+                        Toast.makeText(this, "Extraction complete! Starting Samurai Warriors...", Toast.LENGTH_SHORT).show();
+                    } else {
+                        Toast.makeText(this, "Extracted, but no .iso or default.xbe found.", Toast.LENGTH_LONG).show();
+                        tellWhereTheGameGoes();
+                    }
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    pd.dismiss();
+                    extracting = false;
+                    Toast.makeText(this, "Extract failed: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                    tellWhereTheGameGoes();
+                });
+            }
+        }).start();
+    }
+
+    @SuppressWarnings("deprecation")
+    private void copyIsoFromUri(Uri uri, String name, long totalBytes, File destDir) {
+        extracting = true;
+        ProgressDialog pd = new ProgressDialog(this);
+        pd.setTitle("Importing " + name);
+        pd.setMessage("Copying once... Next launch will start immediately.");
+        pd.setProgressStyle(ProgressDialog.STYLE_HORIZONTAL);
+        pd.setCancelable(false);
+        pd.setIndeterminate(totalBytes <= 0);
+        pd.setMax(100);
+        pd.show();
+
+        new Thread(() -> {
+            File out = new File(destDir, name);
+            try (InputStream in = getContentResolver().openInputStream(uri);
+                 BufferedOutputStream bos = new BufferedOutputStream(new FileOutputStream(out), 256 * 1024)) {
+                byte[] buf = new byte[256 * 1024];
+                long written = 0;
+                long lastUi = 0;
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    bos.write(buf, 0, n);
+                    written += n;
+                    long now = System.currentTimeMillis();
+                    if (now - lastUi > 200) {
+                        lastUi = now;
+                        final long mb = written / (1024 * 1024);
+                        final int pct = totalBytes > 0 ? (int) Math.min(99, (written * 100L) / Math.max(totalBytes, 1L)) : 0;
+                        runOnUiThread(() -> {
+                            if (totalBytes > 0) pd.setProgress(pct);
+                            pd.setMessage("Imported " + mb + " MB... (one-time setup)");
+                        });
+                    }
+                }
+                saveGameDir(destDir);
+                runOnUiThread(() -> {
+                    pd.dismiss();
+                    extracting = false;
+                    Toast.makeText(this, "Import complete! Starting Samurai Warriors...", Toast.LENGTH_SHORT).show();
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    pd.dismiss();
+                    extracting = false;
+                    Toast.makeText(this, "Import failed: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                    tellWhereTheGameGoes();
+                });
+            }
+        }).start();
     }
 
     private void openAccessSettings() {
