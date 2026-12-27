@@ -4989,7 +4989,7 @@ void VulkanBackend::DrawHdrFrame(Target* t, Image* r, Image* bb) {
 // the frame letterboxed to the game's aspect into the bound target
 void VulkanBackend::BlitFrame(Target& t, Image* r, VkFormat rtv) {
     FramePlace p = PlaceFrame(t);
-    float uv[4] = {0, p.top, 1, p.top + p.rows};
+    float uv[4] = {0, p.top, 1, p.rows};
     SetViewport(p.x, p.y, p.w, p.h);
     SetScissor({0, 0, int32_t(bb_w_), int32_t(bb_h_)});
     if (r) Blit(r, uv, {.gamma = gamma_, .rtv = rtv});
