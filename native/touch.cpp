@@ -95,6 +95,7 @@ void Set(uint32_t buttons, uint32_t analog, float lx, float ly, float rx, float 
 void Swipe(float dx, float dy) {
     g_sx = std::clamp(g_sx.load() + dx, -1.0f, 1.0f);
     g_sy = std::clamp(g_sy.load() + dy, -1.0f, 1.0f);
+    if (Swiping()) game::AddCameraDelta(dx, dy);
 }
 
 void Apply(input::Pad& pad) {
@@ -133,6 +134,18 @@ void Apply(input::Pad& pad) {
     }
     // a controller the phone took over comes in over the top of both
     loose::Merge(pad);
+    // Also drive the free battle camera from floating/fixed right stick or a physical controller's right stick.
+    if (!Swiping() || input::Connected() || loose::Connected()) {
+        constexpr float kDeadzone = 0.18f;
+        float prx = pad.rx / 32767.0f;
+        float pry = pad.ry / 32767.0f;
+        if (std::fabs(prx) < kDeadzone) prx = 0.0f;
+        if (std::fabs(pry) < kDeadzone) pry = 0.0f;
+        if (prx != 0.0f || pry != 0.0f) {
+            float sens = std::clamp(game::Opt().camera_sensitivity / 100.0f, 0.5f, 3.0f);
+            game::AddCameraDelta(prx * 0.14f * sens, pry * 0.14f * sens);
+        }
+    }
 }
 
 void Frame() {

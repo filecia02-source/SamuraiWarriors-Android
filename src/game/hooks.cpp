@@ -1,4 +1,6 @@
 // Hooks for Samurai Warriors (original Xbox) default.xbe.
+#include <algorithm>
+#include <cmath>
 #include <cstring>
 
 #include "app/app.h"
@@ -9,6 +11,94 @@
 #include "xdk/hle.h"
 
 using namespace kernel;
+
+namespace {
+
+// Persistent vertical pitch offset (radians) applied on top of P1's battle camera elevation.
+// Reset smoothly toward 0 when LT (center camera) is pressed.
+float g_battle_cam_pitch = 0.0f;
+
+float ReadF32(uint32_t addr) {
+    float v = 0.0f;
+    std::memcpy(&v, HostPtr(addr), 4);
+    return v;
+}
+
+void WriteF32(uint32_t addr, float v) { std::memcpy(HostPtr(addr), &v, 4); }
+
+}  // namespace
+
+// Normal battle follow camera at 0x04DD90 (ebx = player camera controller 0x2EE150 + player*0x30):
+// Samurai Warriors 1 has no native right-stick battle camera orbit. Apply touch screen-swipe
+// (and floating/fixed/gamepad right-stick) deltas directly to P1's battle camera Eye and yaw
+// ([cam+0x00..0x08], [cam+0x24]) so 360-degree orbit persists natively, left-stick movement
+// follows the rotated camera, and LT smoothly snaps back behind the player.
+X86_EXTERN_FUNC(__imp__sub_0004DD90);
+X86_FUNC(sub_0004DD90) {
+    uint32_t ctrl = ctx.ebx;
+    __imp__sub_0004DD90(ctx, base);
+    if (ctrl != 0x002EE150u) return;  // Player 1 battle camera only
+
+    uint32_t cam = R32(ctrl + 0x14);
+    if (!cam) return;
+
+    float dx = 0.0f, dy = 0.0f;
+    game::ConsumeCameraDelta(dx, dy);
+
+    // If LT (center camera) is active, ease pitch offset back to default.
+    if (*static_cast<const uint8_t*>(HostPtr(ctrl + 0x2F)) & 0xC0u) {
+        g_battle_cam_pitch *= 0.85f;
+        if (std::fabs(g_battle_cam_pitch) < 0.002f) g_battle_cam_pitch = 0.0f;
+    }
+
+    if (dx != 0.0f) {
+        float ex = ReadF32(cam + 0x00), ez = ReadF32(cam + 0x08);
+        float lx = ReadF32(cam + 0x10), lz = ReadF32(cam + 0x18);
+        float ox = ex - lx, oz = ez - lz;
+        float theta = std::clamp(dx * 0.22f, -0.75f, 0.75f);
+        float c = std::cos(theta), s = std::sin(theta);
+        float nx = ox * c - oz * s;
+        float nz = ox * s + oz * c;
+        WriteF32(cam + 0x00, lx + nx);
+        WriteF32(cam + 0x08, lz + nz);
+        WriteF32(cam + 0x24, std::atan2(nx, nz));
+    }
+
+    if (dy != 0.0f) {
+        g_battle_cam_pitch = std::clamp(g_battle_cam_pitch - dy * 0.10f, -0.25f, 0.45f);
+    }
+}
+
+// Battle camera apply at 0x04C800 (esi = camera state struct):
+// Temporarily apply the vertical pitch offset to Eye before sub_00142C90/sub_00142CC0, then
+// restore Eye so sub_0004DD90's own height-easing loop never compounds the offset.
+X86_EXTERN_FUNC(__imp__sub_0004C800);
+X86_FUNC(sub_0004C800) {
+    uint32_t cam = ctx.esi;
+    uint32_t p1_cam = R32(0x002EE150u + 0x14);
+    if (cam && cam == p1_cam && std::fabs(g_battle_cam_pitch) > 0.001f) {
+        float ex = ReadF32(cam + 0x00), ey = ReadF32(cam + 0x04), ez = ReadF32(cam + 0x08);
+        float lx = ReadF32(cam + 0x10), ly = ReadF32(cam + 0x14), lz = ReadF32(cam + 0x18);
+        float ox = ex - lx, oy = ey - ly, oz = ez - lz;
+        float horiz = std::hypot(ox, oz);
+        float radius = std::hypot(horiz, oy);
+        if (horiz > 1.0f && radius > 1.0f) {
+            float elev = std::clamp(std::atan2(oy, horiz) + g_battle_cam_pitch, 0.08f, 1.15f);
+            float nh = radius * std::cos(elev);
+            float ny = radius * std::sin(elev);
+            float scale = nh / horiz;
+            WriteF32(cam + 0x00, lx + ox * scale);
+            WriteF32(cam + 0x04, ly + ny);
+            WriteF32(cam + 0x08, lz + oz * scale);
+            __imp__sub_0004C800(ctx, base);
+            WriteF32(cam + 0x00, ex);
+            WriteF32(cam + 0x04, ey);
+            WriteF32(cam + 0x08, ez);
+            return;
+        }
+    }
+    __imp__sub_0004C800(ctx, base);
+}
 
 // Scene-to-backbuffer blit at 0x144680 (__thiscall, 0 stack args):
 // Samurai Warriors renders its entire 2D/3D scene into a centered 640x448 viewport (Y = 16..464)
