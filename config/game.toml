@@ -24,6 +24,7 @@ BinkGetSummary                                       = 0
 BinkNextFrame                                        = 0
 BinkWait                                             = 0
 CDevice_KickOff                                      = 0x1B5860
+CDevice_KickOffAndWait                               = 0x1B9690
 CDirectSoundStream_AddRef                            = 0x165B9A
 CDirectSoundStream_Discontinuity                     = 0x165C96
 CDirectSoundStream_Flush                             = 0x165CE3
@@ -277,5 +278,6 @@ XPP_MemoryUnitType          = 0
 # convention: a register (eax ebx ecx edx esi edi ebp) or "stack" for the next stack slot, which the callee pops
 [abi]
 CDevice_KickOff = ["ecx"]  # device in ecx, pops 0
+CDevice_KickOffAndWait = ["eax"]  # device in eax, pops 0
 D3D_InternalRelease = ["esi"]  # resource in esi, pops 0
 D3D_MakeRequestedSpace = ["stack", "eax"]  # minimum pushed, size in eax, pops 4
