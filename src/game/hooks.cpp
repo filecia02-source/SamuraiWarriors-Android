@@ -1,10 +1,62 @@
 // Hooks for Samurai Warriors (original Xbox) default.xbe.
+#include <cstring>
+
 #include "common/options.h"
 #include "core/log.h"
 #include "kernel/memory.h"
 #include "xdk/hle.h"
 
 using namespace kernel;
+
+// Controller init at 0x141A10 (cdecl, 0 args):
+// Calls sub_0014B090 (which runs XGetDevices + XInputOpen for already-connected ports) and then
+// clears the four game_pad structs at 0x449428 (size 0x58, +0x04 = is_connected). On real Xbox,
+// USB enumeration finishes asynchronously after XGetDevices so XGetDeviceChanges later reports
+// insertions and sub_00141580 sets [0x44942C + i*0x58] = 1. Because our XInitDevices populates
+// port 0 synchronously before XGetDevices, XGetDeviceChanges never fires and is_connected stays 0,
+// causing every menu/game input check to ignore port 0. Sync is_connected for open handles here.
+X86_EXTERN_FUNC(__imp__sub_00141A10);
+X86_FUNC(sub_00141A10) {
+    __imp__sub_00141A10(ctx, base);
+    uint32_t pads = R32(0x00449420);
+    if (pads) {
+        uint32_t mask = 0;
+        for (uint32_t i = 0; i < 4; i++) {
+            if (R32(pads + i * 0xE0 + 0xD4) != 0) {
+                W32(0x00449428 + i * 0x58 + 0x04, 1);
+                mask |= 1u << i;
+            }
+        }
+        LOGI("hook: pad init synced connected ports=0x%x (pad0 handle=0x%08x connected=%u)", mask,
+             R32(pads + 0xD4), R32(0x0044942C));
+    }
+}
+
+// XInputGetCapabilities(hDevice, pCapabilities) at 0x1C3F04 (stdcall, 2 args):
+// Guest code dereferences [hDevice] as an internal XPP USB structure, whereas HLE XInputOpen
+// returns an opaque 16-byte allocation. Populate standard Xbox gamepad capabilities (25 bytes).
+X86_FUNC(sub_001C3F04) {
+    uint32_t h = R32(ctx.esp + 4);
+    uint32_t caps = R32(ctx.esp + 8);
+    if (!h || !caps) {
+        ctx.eax = 0x57;  // ERROR_INVALID_PARAMETER
+        ctx.esp += 12;
+        return;
+    }
+    auto* p = static_cast<uint8_t*>(HostPtr(caps));
+    std::memset(p, 0, 25);
+    p[0] = 1;  // XINPUT_DEVSUBTYPE_GC_GAMEPAD
+    W16(caps + 3, 0xFFFF);
+    std::memset(p + 5, 0xFF, 8);
+    W16(caps + 13, 0x7FFF);
+    W16(caps + 15, 0x7FFF);
+    W16(caps + 17, 0x7FFF);
+    W16(caps + 19, 0x7FFF);
+    W16(caps + 21, 0xFFFF);
+    W16(caps + 23, 0xFFFF);
+    ctx.eax = 0;  // ERROR_SUCCESS
+    ctx.esp += 12;
+}
 
 // D3DDevice_Reset(pPresentationParameters) at 0x1B1BE0 (stdcall, 1 arg):
 // Samurai Warriors calls Reset before and after playing XMV movies (0x1443F0 / 0x144410)
