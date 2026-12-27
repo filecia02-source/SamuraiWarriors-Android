@@ -266,7 +266,7 @@ D3D_DirtyFlags              = 0x1C1E90
 D3D_IndexData               = 0x1C2D38  # D3DDevice_SetIndices writes [ib + 4] here (0x1B28DA)
 D3D_pDevice                 = 0x1C1E88
 D3D_RenderState             = 0x1C1E98
-D3D_SimpleRenderStateEncode = 0
+D3D_SimpleRenderStateEncode = 0x1BE370  # NV2A method table starting at 0x00040260 (rs=0)
 D3D_Streams                 = 0x1C2E60  # D3DDevice_SetStreamSource indexes it by stream * 12
 DSound_StreamVtable         = 0x1EDA4C
 DSound_StreamVtable2        = 0x1EDA3C
