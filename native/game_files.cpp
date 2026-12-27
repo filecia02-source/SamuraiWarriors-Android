@@ -26,13 +26,17 @@ namespace fs = std::filesystem;
 std::vector<fs::path> Candidates() {
     std::vector<fs::path> out = {
         "/storage/emulated/0/SamuraiWarriors",
+        "/storage/emulated/0/Samurai Warriors",
         "/storage/emulated/0/Android/data/com.filecia.samuraiwarriors/files/assets",
         "/sdcard/SamuraiWarriors",
+        "/sdcard/Samurai Warriors",
     };
     std::error_code ec;
     for (auto& e : fs::directory_iterator("/storage", ec))
-        if (e.is_directory(ec) && e.path().filename() != "emulated" && e.path().filename() != "self")
+        if (e.is_directory(ec) && e.path().filename() != "emulated" && e.path().filename() != "self") {
             out.push_back(e.path() / "SamuraiWarriors");
+            out.push_back(e.path() / "Samurai Warriors");
+        }
     out.push_back(ExeDir() / "assets");
     return out;
 }
