@@ -695,6 +695,7 @@ HLE_STDCALL(D3DDevice_Swap, 1) {
     }
     std::lock_guard<std::recursive_mutex> lock(g_lock);
     g_presents++;
+    LOG_FIRST(3, "d3d: Swap #%u (draws=%u)", g_presents.load(), g_draws.load());
     {
         // XBE_CAPTURE_AUTO=N: one capture of the first frame with more than N draws, a scene's rather than a menu's
         static const uint32_t auto_draws = [] {
@@ -747,6 +748,7 @@ HLE_STDCALL(D3DDevice_Swap, 1) {
 
 HLE_STDCALL(D3DDevice_Clear, 6) {
     std::lock_guard<std::recursive_mutex> lock(g_lock);
+    LOG_FIRST(3, "d3d: Clear flags=0x%x color=0x%08x", a[2], a[3]);
     const uint8_t* rects = a[0] && a[1] ? static_cast<const uint8_t*>(HostPtr(a[1])) : nullptr;
     if (g_backend) g_backend->Clear(g_state, a[0], rects, a[2], a[3], ArgF(a, 4), a[5]);
     return 0;
