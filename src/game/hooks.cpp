@@ -55,7 +55,7 @@ X86_FUNC(sub_0004DD90) {
         float ex = ReadF32(cam + 0x00), ez = ReadF32(cam + 0x08);
         float lx = ReadF32(cam + 0x10), lz = ReadF32(cam + 0x18);
         float ox = ex - lx, oz = ez - lz;
-        float theta = std::clamp(dx * 0.22f, -0.75f, 0.75f);
+        float theta = std::clamp(-dx * 0.22f, -0.75f, 0.75f);
         float c = std::cos(theta), s = std::sin(theta);
         float nx = ox * c - oz * s;
         float nz = ox * s + oz * c;
