@@ -32,6 +32,16 @@
 
 ---
 
+## In-Game Preview & Touch Layout
+
+| Battle Gameplay (60 FPS, 20:9 Ultrawide + Custom Layout) | Character Select (Default On-Screen Controls) |
+| :---: | :---: |
+| ![Battle Gameplay Preview](docs/preview_battle.png) | ![Character Select Preview](docs/preview_select.png) |
+
+> *Captured directly on **Infinix Smart 10 (Mali-G57)** running at **60 FPS** with native 20:9 widescreen scaling and customizable on-screen touch controls.*
+
+---
+
 ## Performance & Device Tier Guide
 
 Because static recompilation eliminates CPU emulation overhead, performance on Android is primarily **GPU fill-rate and memory-bandwidth bound**. Below are estimated performance targets across Android hardware tiers (benchmarked against real-device testing on **Infinix Smart 10 / Mali-G57**):
