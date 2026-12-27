@@ -65,13 +65,14 @@ X86_FUNC(sub_0004DD90) {
     }
 
     if (dy != 0.0f) {
-        g_battle_cam_pitch = std::clamp(g_battle_cam_pitch - dy * 0.10f, -0.25f, 0.45f);
+        g_battle_cam_pitch = std::clamp(g_battle_cam_pitch - dy * 0.08f, -0.25f, 0.55f);
     }
 }
 
 // Battle camera apply at 0x04C800 (esi = camera state struct):
 // Temporarily apply the vertical pitch offset to Eye before sub_00142C90/sub_00142CC0, then
 // restore Eye so sub_0004DD90's own height-easing loop never compounds the offset.
+// Note: Samurai Warriors' world space has -Y UP (Eye.y < LookAt.y when above the player).
 X86_EXTERN_FUNC(__imp__sub_0004C800);
 X86_FUNC(sub_0004C800) {
     uint32_t cam = ctx.esi;
@@ -83,9 +84,9 @@ X86_FUNC(sub_0004C800) {
         float horiz = std::hypot(ox, oz);
         float radius = std::hypot(horiz, oy);
         if (horiz > 1.0f && radius > 1.0f) {
-            float elev = std::clamp(std::atan2(oy, horiz) + g_battle_cam_pitch, 0.08f, 1.15f);
+            float elev = std::clamp(std::atan2(-oy, horiz) + g_battle_cam_pitch, 0.08f, 1.05f);
             float nh = radius * std::cos(elev);
-            float ny = radius * std::sin(elev);
+            float ny = -radius * std::sin(elev);
             float scale = nh / horiz;
             WriteF32(cam + 0x00, lx + ox * scale);
             WriteF32(cam + 0x04, ly + ny);
