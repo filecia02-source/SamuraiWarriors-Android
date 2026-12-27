@@ -182,11 +182,10 @@ class SettingsDialog extends Dialog {
         box.addView(edit, lp);
     }
 
-    // the game has no codes of its own: these are kept up by the port (src/common/cheats.cpp), and saved with the settings
+    // live battle cheats wired to Samurai Warriors 1 memory (src/common/cheats.cpp), saved with settings
     private void cheats(LinearLayout box) {
-        box.addView(text("Kept until switched off. Health and musou take effect in battle; the unlocks stay once the game saves.", 11, DIM));
-        String[] names = {"INFINITE HEALTH", "INFINITE MUSOU", "UNLOCK ALL", "ALL WEAPONS", "MAX OFFICERS",
-                "MAX BODYGUARDS", "INFINITE RAGE", "FREEZE TIMER", "MAX SPEED"};
+        box.addView(text("Active in battle while switched on. Toggle off anytime to return to normal.", 11, DIM));
+        String[] names = {"INFINITE HEALTH", "INFINITE MUSOU", "2X ATTACK", "2X DEFENSE", "MAX SPEED", "FREEZE TIMER"};
         boolean[] on = SWActivity.nativeCheats();
         for (int i = 0; i < names.length; i++) {
             final int at = i;
