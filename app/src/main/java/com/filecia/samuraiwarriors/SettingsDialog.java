@@ -210,14 +210,17 @@ class SettingsDialog extends Dialog {
             @Override
             public void changed(int progress) {
                 if (loading) return;
-                SWActivity.nativeSettingsSet(key, min + progress * step, false);
-                activity.settingsChanged();
+                if (key != RESOLUTION) {
+                    SWActivity.nativeSettingsSet(key, min + progress * step, false);
+                    activity.settingsChanged();
+                }
                 show(key, min, step);
             }
 
             @Override
             public void released(int progress) {
                 SWActivity.nativeSettingsSet(key, min + progress * step, true);
+                if (key == RESOLUTION) activity.settingsChanged();
             }
         };
         row.addView(bar, new LinearLayout.LayoutParams(0, dp(26), 1.1f));

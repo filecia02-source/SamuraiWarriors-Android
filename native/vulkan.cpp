@@ -5234,6 +5234,9 @@ void VulkanBackend::ApplySettings() {
     uint32_t msaa = game::Opt().msaa;
     if (std::fabs(want - scale_) > 1e-4f || msaa != msaa_set_) {
         Flush();
+        vkDeviceWaitIdle(dev_);
+        for (auto& r : smaa_) Release(std::move(r));
+        smaa_w_ = smaa_h_ = 0;
         targets_.clear();
         late_.clear();
         scale_ = want;
@@ -5242,7 +5245,9 @@ void VulkanBackend::ApplySettings() {
             msaa_ = Samples(msaa_set_);
         }
         bound_rt_ = bound_ds_ = nullptr;
+        draw_rt_ = draw_ds_ = nullptr;
         SetAttachments(nullptr, nullptr);
+        ForgetState();
     }
 }
 
