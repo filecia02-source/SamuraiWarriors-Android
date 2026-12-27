@@ -1,12 +1,39 @@
 // Hooks for Samurai Warriors (original Xbox) default.xbe.
 #include <cstring>
 
+#include "app/app.h"
 #include "common/options.h"
 #include "core/log.h"
 #include "kernel/memory.h"
+#include "xdk/d3d8.h"
 #include "xdk/hle.h"
 
 using namespace kernel;
+
+// Scene-to-backbuffer blit at 0x144680 (__thiscall, 0 stack args):
+// Samurai Warriors renders its entire 2D/3D scene into a centered 640x448 viewport (Y = 16..464)
+// inside the 640x480 target, leaving 16px overscan margins at top and bottom. Tell Swap to crop
+// rows 16..464 on gameplay/menu frames while XMV movies (which bypass this blit) stay 0..480.
+X86_EXTERN_FUNC(__imp__sub_00144680);
+X86_FUNC(sub_00144680) {
+    __imp__sub_00144680(ctx, base);
+    d3d::SetPresentCrop(16, 448);
+}
+
+// D3DXMatrixPerspectiveFovRH(pOut, fovy, aspect, zn, zf) at 0x011983 (stdcall, 5 args):
+// Samurai Warriors always passes a 4:3 TV aspect (640/448). Scale aspect to match the output
+// display ratio ((16:9 / 4:3) * g_wide) so 3D scenes fill the screen with no horizontal stretch.
+X86_EXTERN_FUNC(__imp__sub_00011983);
+X86_FUNC(sub_00011983) {
+    float aspect = 0.0f;
+    std::memcpy(&aspect, HostPtr(ctx.esp + 12), 4);
+    float scale = (app::Widescreen() ? (4.0f / 3.0f) : 1.0f) * game::g_wide.load();
+    if (scale > 1.001f) {
+        aspect *= scale;
+        std::memcpy(HostPtr(ctx.esp + 12), &aspect, 4);
+    }
+    __imp__sub_00011983(ctx, base);
+}
 
 // Controller init at 0x141A10 (cdecl, 0 args):
 // Calls sub_0014B090 (which runs XGetDevices + XInputOpen for already-connected ports) and then

@@ -76,8 +76,8 @@ std::array<float, kUnitCount> g_scale = [] {
     return a;
 }();
 
-// the panel's RIGHT STICK swipe: a drag turns the view, as a stick pushed for a moment
-bool Swiping() { return game::Opt().camera_mode == 2; }
+// the panel's CAMERA CONTROL gesture mode (default): dragging the screen turns the camera
+bool Swiping() { return game::Opt().camera_mode == 0; }
 
 }  // namespace
 
@@ -102,7 +102,18 @@ void Apply(input::Pad& pad) {
     uint32_t buttons = g_buttons.load();
     float lx = g_lx.load(), ly = g_ly.load();
     float sx = Swiping() ? g_sx.load() : 0.0f, sy = Swiping() ? g_sy.load() : 0.0f;
-    float rx = std::clamp(g_rx.load() + sx, -1.0f, 1.0f), ry = std::clamp(g_ry.load() + sy, -1.0f, 1.0f);
+    float ox = g_rx.load(), oy = g_ry.load();
+    // Samurai Warriors applies a 50% circular deadzone (rx^2 + ry^2 < 0x1000) in sub_00141430.
+    // Remap active swipe gestures past that deadzone so gentle screen drags turn the camera smoothly.
+    if (sx || sy) {
+        float mag = std::hypot(sx, sy);
+        if (mag > 0.03f) {
+            float boosted = (0.56f + 0.44f * std::min(mag, 1.0f)) / mag;
+            ox += sx * boosted;
+            oy += sy * boosted;
+        }
+    }
+    float rx = std::clamp(ox, -1.0f, 1.0f), ry = std::clamp(oy, -1.0f, 1.0f);
     if (analog || buttons || lx || ly || rx || ry) pad.connected = true;
     for (int i = 0; i < 8; i++)
         if (analog & (1u << i)) pad.analog[i] = 0xFF;
@@ -115,11 +126,10 @@ void Apply(input::Pad& pad) {
         pad.rx = int16_t(std::lround(rx * 32767.0f));
         pad.ry = int16_t(std::lround(ry * 32767.0f));
     }
-    // a swipe's turn eases out over the next few polls, as a stick held for a moment would: a slow ease keeps the
-    // deflection up between the finger's motion events, where a fast one dropped it under the deadzone
+    // a swipe's turn eases out over the next few polls, as a stick held for a moment would
     if (sx || sy) {
-        g_sx = std::fabs(sx) < 0.02f ? 0.0f : sx * 0.8f;
-        g_sy = std::fabs(sy) < 0.02f ? 0.0f : sy * 0.8f;
+        g_sx = std::fabs(sx) < 0.03f ? 0.0f : sx * 0.78f;
+        g_sy = std::fabs(sy) < 0.03f ? 0.0f : sy * 0.78f;
     }
     // a controller the phone took over comes in over the top of both
     loose::Merge(pad);

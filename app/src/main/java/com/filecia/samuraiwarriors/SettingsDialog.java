@@ -33,7 +33,7 @@ class SettingsDialog extends Dialog {
     private static final String[] kAniso = {"GAME DEFAULT", "2X", "4X", "8X", "16X"};
     private static final int[] kAnisoValues = {0, 2, 4, 8, 16};
     private static final String[] kAspect = {"ORIGINAL", "WIDESCREEN"};
-    private static final String[] kCameraMode = {"FLOATING", "FIXED", "SWIPE"};
+    private static final String[] kCameraMode = {"GESTURE", "FLOATING", "FIXED"};
 
     private final SWActivity activity;  // the dialog's own context is a wrapper around it, not it
     private final int[] v = new int[COUNT];
@@ -154,7 +154,7 @@ class SettingsDialog extends Dialog {
 
     private void controls(LinearLayout box) {
         slider(box, "BUTTON OPACITY", OPACITY, 20, 100, 1);
-        cameraModeText = stepper(box, "RIGHT STICK", kCameraMode, CAMERA_MODE);
+        cameraModeText = stepper(box, "CAMERA CONTROL", kCameraMode, CAMERA_MODE);
         slider(box, "CAMERA SENSITIVITY", CAMERA, 50, 300, 5);
 
         TextView edit = chip("MOVE CONTROLS", 13);

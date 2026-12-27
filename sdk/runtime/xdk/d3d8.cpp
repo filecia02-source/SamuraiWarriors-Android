@@ -661,6 +661,8 @@ namespace {
 // rows of a 640x480 back buffer and leaves the rest black, where a television's overscan hid it. Pretransformed
 // draws are measured; any other draw to the back buffer counts as all of it.
 uint32_t g_drawn_rows = 0;
+uint32_t g_crop_top = 0, g_crop_rows = 0;
+bool g_crop_set = false;
 
 void CountDrawnRows(const void* vertices, uint32_t count, uint32_t stride) {
     if (!g_state.rt.data || g_state.rt.data != R32(g_buffers[1] + 4)) return;
@@ -681,6 +683,15 @@ void CountDrawnRows(const void* vertices, uint32_t count, uint32_t stride) {
     }
 }
 }  // namespace
+
+namespace d3d {
+void SetPresentCrop(uint32_t top, uint32_t rows) {
+    std::lock_guard<std::recursive_mutex> lock(g_lock);
+    g_crop_top = top;
+    g_crop_rows = rows;
+    g_crop_set = true;
+}
+}  // namespace d3d
 
 HLE_STDCALL(D3DDevice_Swap, 1) {
     app::SplashFirstFrame();
@@ -725,9 +736,18 @@ HLE_STDCALL(D3DDevice_Swap, 1) {
     {
         // a frame that drew nothing to the back buffer is shown as the one before it was
         static uint32_t rows = 0;
-        if (g_drawn_rows) rows = g_drawn_rows;
+        static uint32_t top = 0;
+        if (g_crop_set) {
+            top = g_crop_top;
+            rows = g_crop_rows;
+            g_crop_set = false;
+        } else if (g_drawn_rows) {
+            top = 0;
+            rows = g_drawn_rows;
+        }
         g_drawn_rows = 0;
         gpu::Surface back = SurfaceOf(g_buffers[1]);
+        back.top = top;
         back.rows = rows;
         if (g_backend) g_backend->Present(back);
     }
@@ -793,6 +813,7 @@ HLE_STDCALL(D3DDevice_SetScreenSpaceOffset, 2) {
 // render states
 
 HLE_FASTCALL(D3DDevice_SetRenderState_Simple, 0) {
+    Walk(Dev(kDevPush));
     uint32_t method = a[0] & 0x1FFC, value = a[1];
     g_state.simple[method >> 2] = value;
     return 0;
@@ -1068,6 +1089,7 @@ HLE_STDCALL(D3DDevice_SetVertexShader, 1) {
     std::lock_guard<std::recursive_mutex> lock(g_lock);
     uint32_t h = a[0];
     g_state.vs_handle = h;
+    SetDev(0x798, h);  // CDevice::m_VertexShaderHandle read by guest D3DDevice_GetVertexShader
     g_state.vs = nullptr;
     g_program_from_memory = false;
     g_program_dirty = false;
@@ -1086,24 +1108,28 @@ HLE_STDCALL(D3DDevice_SetVertexShader, 1) {
 }
 
 HLE_FASTCALL(D3DDevice_SetVertexShaderConstant1Fast, 0) {
+    Walk(Dev(kDevPush));
     uint32_t reg = a[0];
     if (reg < 192) std::memcpy(g_state.vsc[reg].data(), HostPtr(a[1]), 16);
     return 0;
 }
 
 HLE_FASTCALL(D3DDevice_SetVertexShaderConstant1, 0) {
+    Walk(Dev(kDevPush));
     uint32_t reg = a[0];
     if (reg < 192) std::memcpy(g_state.vsc[reg].data(), HostPtr(a[1]), 16);
     return 0;
 }
 
 HLE_FASTCALL(D3DDevice_SetVertexShaderConstant4, 0) {
+    Walk(Dev(kDevPush));
     uint32_t reg = a[0], src = a[1];
     for (uint32_t i = 0; i < 4 && reg + i < 192; i++) std::memcpy(g_state.vsc[reg + i].data(), HostPtr(src + i * 16), 16);
     return 0;
 }
 
 HLE_FASTCALL(D3DDevice_SetVertexShaderConstantNotInlineFast, 1) {
+    Walk(Dev(kDevPush));
     uint32_t reg = a[0], src = a[1], dwords = a[2];
     for (uint32_t i = 0; i < dwords / 4 && reg + i < 192; i++) std::memcpy(g_state.vsc[reg + i].data(), HostPtr(src + i * 16), 16);
     return 0;
@@ -1213,7 +1239,10 @@ std::shared_ptr<gpu::VertexShader> SelectedShader(uint32_t handle, uint32_t slot
 void SelectProgram(uint32_t handle, uint32_t slot) {
     g_program_start = slot;
     g_state.vs = SelectedShader(handle, slot);
-    if (handle) g_state.vs_handle = handle;
+    if (handle) {
+        g_state.vs_handle = handle;
+        SetDev(0x798, handle);  // CDevice::m_VertexShaderHandle read by guest D3DDevice_GetVertexShader
+    }
     g_program_from_memory = true;
     g_program_dirty = false;
 }
@@ -1259,6 +1288,7 @@ HLE_STDCALL(D3DDevice_SelectVertexShader, 2) {
 }
 HLE_STDCALL(D3DDevice_SetShaderConstantMode, 1) {
     std::lock_guard<std::recursive_mutex> lock(g_lock);
+    SetDev(0x1928, a[0]);  // CDevice::m_ShaderConstantMode read by guest D3DDevice_GetShaderConstantMode
     g_own_constants = a[0] & 0x10;  // D3DSCM_NORESERVEDCONSTANTS
     UpdateViewportConstants();
     return 0;

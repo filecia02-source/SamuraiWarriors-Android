@@ -20,8 +20,8 @@ struct Options {
     uint32_t controls_opacity = 100;  // the on-screen controls' opacity, 20 to 100% (Android)
     uint32_t camera_sensitivity = 300;  // the on-screen right stick, 50 to 300%: at 100 a full push is a tenth of the
                                         // screen's short side from where the finger went down (Android)
-    uint32_t camera_mode = 0;  // the on-screen right stick: 0 floating, centred where the finger went down; 1 fixed,
-                               // a stick of its own the layout editor places; 2 swipe, a drag turns the view (Android)
+    uint32_t camera_mode = 0;  // camera control: 0 screen gesture/swipe (default); 1 floating stick;
+                               // 2 fixed stick placed in the layout editor (Android)
     bool cheats[9] = {};              // the CHEATS tab's switches, in common/cheats.cpp's order (Android)
 };
 

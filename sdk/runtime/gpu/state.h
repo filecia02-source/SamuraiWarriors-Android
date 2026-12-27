@@ -155,7 +155,8 @@ struct Viewport {
 struct Surface {
     uint32_t header = 0;  // guest D3DSurface
     uint32_t data = 0, format = 0, size = 0;
-    uint32_t rows = 0;  // presented: the rows from the top the title drew, 0 all of them
+    uint32_t top = 0;   // presented: first active row from the top
+    uint32_t rows = 0;  // presented: the active rows the title drew, 0 all of them
 };
 
 struct State {

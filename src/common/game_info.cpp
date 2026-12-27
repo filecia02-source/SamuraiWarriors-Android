@@ -20,18 +20,20 @@ void Ui(double fps) {
     touch::Frame();
     if (!game::Opt().fps_counter) return;
     ImGuiIO& io = ImGui::GetIO();
-    float size = std::max(io.DisplaySize.y * 0.03f, 12.0f);
+    float size = std::max(io.DisplaySize.y * 0.034f, 16.0f);
     char text[16];
     std::snprintf(text, sizeof(text), "%.0f FPS", fps);
-    ImVec2 at(size * 0.5f, size * 0.25f);
+    // keep clear of rounded screen corners, punch-hole cameras, and the LT button on the top-left
+    ImVec2 at(std::max(io.DisplaySize.x * 0.155f, size * 4.0f), std::max(io.DisplaySize.y * 0.028f, size * 0.6f));
     ImVec2 extent = ImGui::GetFont()->CalcTextSizeA(size, FLT_MAX, 0, text);
     ImDrawList* dl = ImGui::GetForegroundDrawList();
-    dl->AddRectFilled(ImVec2(at.x - size * 0.25f, at.y), ImVec2(at.x + extent.x + size * 0.25f, at.y + extent.y),
-                      IM_COL32(0, 0, 0, 120), size * 0.2f);
+    dl->AddRectFilled(ImVec2(at.x - size * 0.3f, at.y - size * 0.08f),
+                      ImVec2(at.x + extent.x + size * 0.3f, at.y + extent.y + size * 0.08f),
+                      IM_COL32(0, 0, 0, 150), size * 0.25f);
     // green near the cap (60 when unlimited), amber under it: the title slows down with its frame rate
     uint32_t cap = app::Get().fps_cap ? app::Get().fps_cap : 60;
     bool full = fps >= cap * 0.93;
-    dl->AddText(ImGui::GetFont(), size, at, full ? IM_COL32(120, 230, 120, 230) : IM_COL32(240, 200, 90, 230), text);
+    dl->AddText(ImGui::GetFont(), size, at, full ? IM_COL32(120, 230, 120, 245) : IM_COL32(240, 200, 90, 245), text);
 }
 }  // namespace game
 

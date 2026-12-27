@@ -1182,7 +1182,7 @@ private:
     // the picture's place in the back buffer, and the share of the target's rows it shows
     struct FramePlace {
         float x = 0, y = 0, w = 0, h = 0;
-        float rows = 1;
+        float top = 0, rows = 1;
     };
     FramePlace PlaceFrame(const Target& t);
     // black outside the picture: the bars alone, so the whole surface is not written every frame
@@ -1334,6 +1334,7 @@ private:
     // one frame capture: every draw in a text file, each target as the frame leaves it, the textures it read
     FILE* cap_ = nullptr;
     std::filesystem::path cap_dir_;
+    uint32_t shown_top_ = 0;   // first active row from the top
     uint32_t shown_rows_ = 0;  // the presented surface's rows the title drew, 0 all
     uint32_t cap_i_ = 0;
     uint32_t cap_rt_ = 0;
@@ -4889,6 +4890,7 @@ VulkanBackend::FramePlace VulkanBackend::PlaceFrame(const Target& t) {
     p.h = p.w / aspect;
     p.x = (w - p.w) / 2;
     p.y = (h - p.h) / 2;
+    p.top = cut ? float(shown_top_) / float(t.gh) : 0.0f;
     p.rows = cut ? float(shown_rows_) / float(t.gh) : 1.0f;
     return p;
 }
@@ -4987,7 +4989,7 @@ void VulkanBackend::DrawHdrFrame(Target* t, Image* r, Image* bb) {
 // the frame letterboxed to the game's aspect into the bound target
 void VulkanBackend::BlitFrame(Target& t, Image* r, VkFormat rtv) {
     FramePlace p = PlaceFrame(t);
-    float uv[4] = {0, 0, 1, p.rows};
+    float uv[4] = {0, p.top, 1, p.top + p.rows};
     SetViewport(p.x, p.y, p.w, p.h);
     SetScissor({0, 0, int32_t(bb_w_), int32_t(bb_h_)});
     if (r) Blit(r, uv, {.gamma = gamma_, .rtv = rtv});
@@ -5184,6 +5186,7 @@ void VulkanBackend::Present(const Surface& front) {
         StartCapture();
     }
     if (presents_ % 60 == 0) UpdateHdrDisplay();
+    shown_top_ = front.top;
     shown_rows_ = front.rows;
     ResizeSwap();
     Target* t = EnsureTarget(front, false);

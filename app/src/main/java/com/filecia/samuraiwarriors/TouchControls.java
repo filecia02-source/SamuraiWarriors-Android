@@ -48,8 +48,8 @@ class TouchControls extends View {
     private static final int NONE = -1, ROLE_STICK = 0, ROLE_CAMERA = 1, ROLE_GEAR = 2, ROLE_FACE = 10,
             ROLE_ROUND = 20, ROLE_ARROW = 30;
 
-    // the panel's RIGHT STICK
-    private static final int FLOATING = 0, FIXED = 1, SWIPE = 2;
+    // the panel's CAMERA CONTROL: screen gesture (swipe) is default
+    private static final int SWIPE = 0, FLOATING = 1, FIXED = 2;
 
     // an image is its control's radius 100 in a 260 box: drawn this many radii out from the centre
     private static final float ART = 1.3f;
@@ -65,7 +65,7 @@ class TouchControls extends View {
     private final RectF dst = new RectF();
 
     // the panel's settings the controls read
-    private int opacity = 100, cameraMode = FLOATING;
+    private int opacity = 100, cameraMode = SWIPE;
     private float sensitivity = 3;
     private boolean pad;  // a controller is plugged in: only the gear is left
 
@@ -111,7 +111,7 @@ class TouchControls extends View {
         int[] v = SWActivity.nativeSettings();
         if (v == null) return;
         opacity = Math.max(20, Math.min(v[SettingsDialog.OPACITY], 100));
-        cameraMode = Math.max(FLOATING, Math.min(v[SettingsDialog.CAMERA_MODE], SWIPE));
+        cameraMode = Math.max(SWIPE, Math.min(v[SettingsDialog.CAMERA_MODE], FIXED));
         sensitivity = Math.max(0.5f, Math.min(v[SettingsDialog.CAMERA] / 100f, 3f));
         invalidate();
     }
@@ -318,9 +318,10 @@ class TouchControls extends View {
             if (in(x, y, cx(ROUND[i]), cy(ROUND[i]), radius(ROUND[i]) * 1.15f)) return ROLE_ROUND + i;
         for (int a = 0; a < 4; a++)
             if (in(x, y, arrowX(a), arrowY(a), radius(DPAD) * 1.1f)) return ROLE_ARROW + a;
-        float w = getWidth();
+        float w = getWidth(), h = getHeight();
         if (x < w * 0.45f && in(x, y, cx(STICK), cy(STICK), radius(STICK) * 1.7f)) return ROLE_STICK;
         if (cameraMode == FIXED) return in(x, y, cx(RSTICK), cy(RSTICK), radius(RSTICK) * 1.7f) ? ROLE_CAMERA : NONE;
+        if (cameraMode == SWIPE) return (x > w * 0.25f || y < h * 0.55f) ? ROLE_CAMERA : NONE;
         return x > w * 0.45f ? ROLE_CAMERA : NONE;
     }
 
