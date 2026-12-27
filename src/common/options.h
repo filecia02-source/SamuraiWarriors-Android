@@ -14,6 +14,7 @@ struct Options {
     bool hdr_output = false;  // HDR10 on a display that offers it
     bool fps_counter = true;     // the frame rate in the top left corner (Android)
     bool frame_skip = true;      // frames left undrawn while the drawing is behind, the game at its speed (Android)
+    bool fast_effects = true;    // keep off-screen blur/effect targets at 1x native Xbox resolution (Android)
     uint32_t aspect = 1;         // the frame's shape on the screen: 0 the TV's, else widescreen: the camera sees as
                                  // wide as the screen and the 2D layer keeps its 16:9 shape in the middle (Android);
                                  // a file from before keeps 1 to 4, its other shapes, which all read as widescreen

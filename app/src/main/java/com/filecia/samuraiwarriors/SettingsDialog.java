@@ -22,7 +22,7 @@ class SettingsDialog extends Dialog {
     // the numbers native/settings_bridge.cpp reads and writes, in its order
     static final int RESOLUTION = 0, ANTI_ALIAS = 1, ANISO = 2, VSYNC = 3, FRAME_SKIP = 4, ASPECT = 5, FPS = 6,
             HDR = 7, HDR_AVAILABLE = 8, OPACITY = 9, OUT_W = 10, OUT_H = 11, CAMERA = 12, CAMERA_MODE = 13,
-            COUNT = 14;
+            FOG = 14, FAST_EFFECTS = 15, COUNT = 16;
 
     // ImGui's StyleColorsDark (Theme)
     private static final int BG = Theme.BG, BORDER = Theme.BORDER, TITLE = Theme.TITLE, TEXT = Theme.TEXT,
@@ -44,7 +44,7 @@ class SettingsDialog extends Dialog {
     private final LinearLayout[] pages = new LinearLayout[5];
 
     private TextView antiAliasText, anisoText, aspectText, cameraModeText;
-    private TextView vsync, frameSkip, fps, hdr;
+    private TextView vsync, frameSkip, fps, hdr, fog, fastEffects;
 
     SettingsDialog(SWActivity activity) {
         super(activity);
@@ -139,11 +139,13 @@ class SettingsDialog extends Dialog {
         slider(box, "RENDER RESOLUTION", RESOLUTION, 20, 200, 5);
         antiAliasText = stepper(box, "ANTI-ALIASING", kAntiAlias, ANTI_ALIAS);
         anisoText = stepper(box, "ANISOTROPIC FILTERING", kAniso, ANISO);
+        fog = toggle(box, "FOG", FOG);
     }
 
     private void performance(LinearLayout box) {
         vsync = toggle(box, "VERTICAL SYNC", VSYNC);
         frameSkip = toggle(box, "FRAME SKIP", FRAME_SKIP);
+        fastEffects = toggle(box, "FAST EFFECTS (1X BLUR)", FAST_EFFECTS);
     }
 
     private void display(LinearLayout box) {
@@ -358,8 +360,10 @@ class SettingsDialog extends Dialog {
         show(RESOLUTION, 20, 5);
         antiAliasText.setText(kAntiAlias[Math.min(v[ANTI_ALIAS], 3)]);
         anisoText.setText(kAniso[index(ANISO, kAniso.length)]);
+        paint(fog, v[FOG] != 0);
         paint(vsync, v[VSYNC] != 0);
         paint(frameSkip, v[FRAME_SKIP] != 0);
+        paint(fastEffects, v[FAST_EFFECTS] != 0);
         aspectText.setText(kAspect[Math.min(v[ASPECT], kAspect.length - 1)]);
         paint(fps, v[FPS] != 0);
         paint(hdr, v[HDR] != 0);

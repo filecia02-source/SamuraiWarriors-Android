@@ -55,6 +55,8 @@ const app::GameInfo app::kGame = {
     .images = {{"default.xbe", "SamuraiWarriors"}},     // each recompiled xbe and its exe, for title launches
     .options = {{"msaa", nullptr, &game::Opt().msaa},  // game settings kept in the settings file
                 {"smaa", &game::Opt().smaa, nullptr},
+                {"fog", &game::Opt().fog, nullptr},
+                {"fast_effects", &game::Opt().fast_effects, nullptr},
                 {"fps_counter", &game::Opt().fps_counter, nullptr},
                 {"frame_skip", &game::Opt().frame_skip, nullptr},
                 {"aspect", nullptr, &game::Opt().aspect},

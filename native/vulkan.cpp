@@ -1361,6 +1361,7 @@ private:
     float wide_ = 1.0f;      // ultrawide: the screen's width over 16:9's at its height, 1 off (game::g_wide)
     uint32_t msaa_ = 1;      // samples in use
     uint32_t msaa_set_ = 0;  // the setting they came from
+    bool fast_effects_ = true;  // keep off-screen effect/blur targets at 1x native resolution
     // ambient occlusion: the raw pass and its first blur, each with view z beside it
     ImageRef ao_[kAoTargets];
     uint32_t ao_w_ = 0;
@@ -1893,6 +1894,7 @@ void VulkanBackend::LoadSettings() {
     scale_ = app::RenderScale(guest_h_);
     msaa_set_ = game::Opt().msaa;
     msaa_ = Samples(msaa_set_);
+    fast_effects_ = game::Opt().fast_effects;
 }
 
 ImageRef VulkanBackend::CreateImage(VkFormat fmt, uint32_t w, uint32_t h, VkImageUsageFlags usage, uint32_t samples,
@@ -2455,8 +2457,10 @@ void VulkanBackend::ReleaseTarget(std::unordered_map<uint64_t, Target>::iterator
 
 // the host image of a new target, at render scale; the scene and its depth multisampled
 bool VulkanBackend::CreateTargetResource(Target& t) {
-    t.w = std::max(1u, uint32_t(std::lround(t.gw * scale_)));
-    t.h = std::max(1u, uint32_t(std::lround(t.gh * scale_)));
+    bool small_rt = t.gw < guest_w_ || t.gh < guest_h_;
+    float ts = (small_rt && fast_effects_ && scale_ > 1.0f) ? 1.0f : scale_;
+    t.w = std::max(1u, uint32_t(std::lround(t.gw * ts)));
+    t.h = std::max(1u, uint32_t(std::lround(t.gh * ts)));
     // the game's small maps and blur chain stay as they are
     uint32_t samples = t.gw == guest_w_ && t.gh == guest_h_ ? msaa_ : 1;
     constexpr VkImageUsageFlags kCommon = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
@@ -4331,6 +4335,52 @@ void VulkanBackend::Clear(const State& s, uint32_t count, const uint8_t* rects, 
     Target* ds = (flags & (kClearZ | kClearStencil)) ? EnsureTarget(s.zs, true) : nullptr;
     std::vector<VkClearRect> rs;
     ClearArgs c{.count = count, .rects = rects, .flags = flags, .color = color, .z = z, .stencil = stencil};
+    // TBDR fast path (Mali/Adreno): when clearing both color and depth of the same size with full RGBA write mask,
+    // bind both in a single render pass so the subsequent 3D scene draws reuse the open pass with zero DRAM roundtrip.
+    if (rt && ds && rt->w == ds->w && rt->h == ds->h && rt->res->samples == ds->res->samples &&
+        ((flags & kClearTarget) >> 4) == 0xF) {
+        if (LatchCpuWrite(*rt)) UploadTarget(*rt, s.rt);
+        auto add = [&](VkClearRect r) {
+            if (r.rect.extent.width && r.rect.extent.height) rs.push_back(r);
+        };
+        if (c.count && c.rects) {
+            for (uint32_t i = 0; i < c.count; i++) {
+                int32_t r[4];
+                std::memcpy(r, c.rects + size_t(i) * sizeof(r), sizeof(r));
+                add(ScaledRect(*rt, r[0], r[1], r[2], r[3]));
+            }
+        } else {
+            const auto& v = s.viewport;
+            add(ScaledRect(*rt, int(v.x), int(v.y), int(v.x + v.w), int(v.y + v.h)));
+        }
+        VkClearAttachment cas[2]{};
+        uint32_t n = 0;
+        cas[n].aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        float col[4];
+        Color(c.color, col);
+        for (int i = 0; rt->range != 1 && i < 3; i++) col[i] /= rt->range;
+        std::memcpy(cas[n].clearValue.color.float32, col, sizeof(col));
+        n++;
+        VkImageAspectFlags da =
+            ((c.flags & kClearZ) ? VK_IMAGE_ASPECT_DEPTH_BIT : 0) |
+            ((c.flags & kClearStencil) && HasStencil(ds->res->format) ? VK_IMAGE_ASPECT_STENCIL_BIT : 0);
+        if (da) {
+            cas[n].aspectMask = da;
+            cas[n].clearValue.depthStencil = {std::clamp(c.z, 0.0f, 1.0f), c.stencil & 0xFF};
+            n++;
+        }
+        bool full = rs.size() == 1 && rs[0].rect.offset.x == 0 && rs[0].rect.offset.y == 0 &&
+                    rs[0].rect.extent.width == rt->w && rs[0].rect.extent.height == rt->h;
+        SetAttachments(rt->res.get(), ds->res.get(), full ? VK_ATTACHMENT_LOAD_OP_DONT_CARE : VK_ATTACHMENT_LOAD_OP_LOAD);
+        bound_rt_ = bound_ds_ = nullptr;
+        if (!rs.empty() && n) {
+            EnsureRendering();
+            vkCmdClearAttachments(cl_, n, cas, uint32_t(rs.size()), rs.data());
+        }
+        rt->drawn = true;
+        ds->drawn = true;
+        return;
+    }
     for (Target* t : {rt, ds}) {
         if (t) ClearTarget(*t, s, c, rs);
     }
@@ -5232,7 +5282,8 @@ void VulkanBackend::ApplySettings() {
         LOGR("ultrawide: %.4f, guest %ux%u, back buffer %ux%u", wide_, guest_w_, guest_h_, bb_w_, bb_h_);
     float want = app::RenderScale(guest_h_);
     uint32_t msaa = game::Opt().msaa;
-    if (std::fabs(want - scale_) > 1e-4f || msaa != msaa_set_) {
+    bool fast_fx = game::Opt().fast_effects;
+    if (std::fabs(want - scale_) > 1e-4f || msaa != msaa_set_ || fast_fx != fast_effects_) {
         Flush();
         vkDeviceWaitIdle(dev_);
         for (auto& r : smaa_) Release(std::move(r));
@@ -5240,6 +5291,7 @@ void VulkanBackend::ApplySettings() {
         targets_.clear();
         late_.clear();
         scale_ = want;
+        fast_effects_ = fast_fx;
         if (msaa != msaa_set_) {
             msaa_set_ = msaa;
             msaa_ = Samples(msaa_set_);
