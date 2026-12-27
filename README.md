@@ -5,10 +5,12 @@
 <h1 align="center">Samurai Warriors — Android Native Port</h1>
 
 <p align="center">
+  <a href="https://github.com/filecia02-source/SamuraiWarriors-Android/releases/latest">
+    <img src="https://img.shields.io/github/v/release/filecia02-source/SamuraiWarriors-Android?include_prereleases&label=Download%20APK&style=for-the-badge&color=E11D48" alt="Download Latest APK" />
+  </a>
   <img src="https://img.shields.io/badge/Platform-Android%20ARM64--v8a-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="Android ARM64" />
   <img src="https://img.shields.io/badge/Renderer-Vulkan%201.1-AC162C?style=for-the-badge&logo=vulkan&logoColor=white" alt="Vulkan 1.1" />
   <img src="https://img.shields.io/badge/Target-60%20FPS-F5A623?style=for-the-badge" alt="60 FPS" />
-  <img src="https://img.shields.io/badge/Engine-Static%20Recompilation-1E293B?style=for-the-badge" alt="Static Recompilation" />
 </p>
 
 <p align="center">
@@ -50,17 +52,24 @@ Because static recompilation eliminates CPU emulation overhead, performance on A
 
 ---
 
-## Requirements & Setup
+## Download & Installation
 
-This repository contains **source code only** and does **not** include any copyrighted game assets, binaries, or disc images. You must provide your own legally obtained copy of **Samurai Warriors (Original Xbox)**.
+> [!IMPORTANT]
+> This project does **not** include any copyrighted game data or disc images. You must supply your own legally obtained copy of **Samurai Warriors (Original Xbox, USA / NTSC-U)** (`default.xbe` SHA-1: `3a76f7049702aa8178d78588100e4448ceb916fe`).
 
-### Running on Android
-1. Install the compiled APK on an **Android 10+ (API 29+)** `arm64-v8a` device with **Vulkan 1.1** support.
-2. Place your legally dumped Xbox `.iso` (Redump or XISO) or extracted game files (`default.xbe` + data folders) into:
+### How to Install on Android
+1. **Download the APK** from the **[Releases tab](https://github.com/filecia02-source/SamuraiWarriors-Android/releases)** (pick the latest `SamuraiWarriors-Android-v*.apk`).
+2. **Install the APK** on an **Android 10+ (API 29+)** `arm64-v8a` device with **Vulkan 1.1** support *(enable "Install unknown apps" if prompted)*.
+3. **Prepare your game files:** Create a folder named `Samurai Warriors` in your phone's internal storage (`/sdcard/Samurai Warriors/` or `/storage/emulated/0/Samurai Warriors/`) and place either:
+   - Your dumped Xbox disc image (`.iso` — both standard Redump ISO and XISO formats are supported), **OR**
+   - The extracted game files (`default.xbe` alongside all game data folders).
    ```text
-   /sdcard/Samurai Warriors/
+   Internal Storage/
+   └── Samurai Warriors/
+       └── Samurai Warriors.iso   (or default.xbe + game folders)
    ```
-3. Launch the app and grant storage permission when prompted.
+4. **Launch & Grant Permission:** Open **Samurai Warriors**, grant **All Files Access** when prompted so the app can read `/sdcard/Samurai Warriors/`, and play!
+5. **In-Game Settings:** Tap the **Gear icon** at the top-center of the screen at any time to adjust Render Resolution, Fast Effects, Fog, Anti-Aliasing, Camera Sensitivity, or customize button layout.
 
 ### Building from Source
 1. Place your dumped `default.xbe` (SHA-1: `3a76f7049702aa8178d78588100e4448ceb916fe`) in `assets/default.xbe`.
